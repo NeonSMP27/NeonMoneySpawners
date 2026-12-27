@@ -1,1 +1,15 @@
-
+name: NeonMoneySpawners
+version: 1.0.0
+main: nl.neonsmp.moneyspawners.NeonMoneySpawners
+api-version: '26.3'
+softdepend: [Vault]
+author: NeonSMP
+description: Money-only mob spawners for NeonSMP.
+commands:
+  nms:
+    description: NeonMoneySpawners admin command.
+    usage: /nms <give|reload>
+permissions:
+  neonmoneyspawners.admin:
+    description: Allows managing NeonMoneySpawners.
+    default: op
