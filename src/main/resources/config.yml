@@ -1,0 +1,47 @@
+# NeonMoneySpawners - all amounts are in your Vault economy currency.
+# These are example rates. Change them to balance your server.
+settings:
+  gui-title: '&8NeonSMP | Money Spawner'
+  gui-size: 27
+  collect-slot: 13
+  collect-material: EMERALD
+  collect-name: '&aCollect money'
+  collect-lore:
+    - '&7Stored: &a$%balance%'
+    - '&7Rate: &e$%rate%&7 / second'
+    - ''
+    - '&eClick to collect'
+  info-slot: 11
+  info-material: SPAWNER
+  info-name: '&b%type% Spawner'
+  info-lore:
+    - '&7Owner: &f%owner%'
+    - '&7Income: &a$%rate%&7 / second'
+    - '&7Stored: &a$%balance%'
+  messages:
+    prefix: '&8[&bNeonSMP&8] '
+    no-permission: '&cYou do not have permission.'
+    player-only: '&cOnly players can use this command.'
+    usage: '&cUsage: /nms give <player> <mob> [amount] | /nms reload'
+    unknown-mob: '&cUnknown mob type: &f%type%'
+    given: '&aYou gave &f%amount%x %type% &ato &f%player%&a.'
+    received: '&aYou received a &f%type% Money Spawner&a.'
+    placed: '&aMoney spawner placed. It generates &f$%rate% &aper second.'
+    collected: '&aCollected &f$%amount%&a from your spawner.'
+    not-owner: '&cOnly the owner can collect or break this spawner.'
+    reloaded: '&aConfiguration reloaded.'
+    vault-missing: '&cVault economy was not found. Ask an administrator.'
+
+# Only these mob types can be used as the visual spawner type.
+# No mob entities, drops, items or XP are ever produced.
+spawners:
+  ZOMBIE: 1.0
+  SKELETON: 2.0
+  CREEPER: 5.0
+  SPIDER: 3.0
+  CAVE_SPIDER: 4.0
+  BLAZE: 10.0
+  ENDERMAN: 12.0
+  WITCH: 8.0
+  PIGLIN: 6.0
+  WITHER_SKELETON: 15.0
