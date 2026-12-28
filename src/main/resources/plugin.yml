@@ -1,15 +1,36 @@
 name: NeonMoneySpawners
-version: 1.0.0
+version: 2.1.0
 main: nl.neonsmp.moneyspawners.NeonMoneySpawners
 api-version: '26.3'
-softdepend: [Vault]
+softdepend: [Vault, PlaceholderAPI]
 author: NeonSMP
-description: Money-only mob spawners for NeonSMP.
+description: Money-only spawners with stacking, mutation crystals, offline income and PlaceholderAPI support.
 commands:
   nms:
-    description: NeonMoneySpawners admin command.
-    usage: /nms <give|reload>
+    description: NeonMoneySpawners command.
+    usage: /nms <give|crystal give|reload>
 permissions:
-  neonmoneyspawners.admin:
-    description: Allows managing NeonMoneySpawners.
+  neonmoneyspawners.use:
+    description: Allows using and breaking owned money spawners.
+    default: true
+  neonmoneyspawners.collect:
+    description: Allows collecting stored money from owned spawners.
+    default: true
+  neonmoneyspawners.merge:
+    description: Allows merging same-type owned spawners.
+    default: true
+  neonmoneyspawners.crystal.use:
+    description: Allows applying Mutation Crystals to owned spawners.
+    default: true
+  neonmoneyspawners.admin.give:
+    description: Allows giving money spawners with /nms give.
+    default: op
+  neonmoneyspawners.admin.crystal:
+    description: Allows giving Mutation Crystals with /nms crystal give.
+    default: op
+  neonmoneyspawners.admin.reload:
+    description: Allows reloading the plugin configuration.
+    default: op
+  neonmoneyspawners.admin.bypass:
+    description: Bypasses spawner ownership checks.
     default: op
