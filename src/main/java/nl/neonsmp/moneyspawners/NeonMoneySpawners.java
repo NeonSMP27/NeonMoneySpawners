@@ -1,3 +1,4 @@
+
 package nl.neonsmp.moneyspawners;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
@@ -39,6 +40,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 public final class NeonMoneySpawners extends JavaPlugin implements Listener {
 
@@ -51,6 +54,10 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
 
     private static final int MAX_SPAWNERS = 10000;
     private long serverStartedAt;
+
+    // PlaceholderAPI kan vanuit SimpleScore asynchroon worden aangeroepen.
+    // Daarom worden alle Bukkit/spawnergegevens synchroon gecached.
+    private final ConcurrentMap<UUID, String[]> placeholderCache = new ConcurrentHashMap<>();
 
     private static final String GUI_TITLE = "§8NeonSMP | Money Spawner";
 
@@ -83,6 +90,9 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+
+        // Lees spawnergegevens alleen op de hoofdthread; SimpleScore leest daarna de cache.
+        Bukkit.getScheduler().runTaskTimer(this, this::refreshPlaceholderCache, 1L, 20L);
 
         if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
             new NeonExpansion().register();
@@ -1058,6 +1068,66 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         return String.format(Locale.US, "%,.2f", value);
     }
 
+    /**
+     * Wordt uitsluitend op de server-hoofdthread uitgevoerd.
+     * Hier mogen Bukkit-blocks en spawner-PDC veilig worden uitgelezen.
+     */
+    private void refreshPlaceholderCache() {
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            UUID uuid = online.getUniqueId();
+
+            String id = online.getPersistentDataContainer().get(
+                    selectedKey,
+                    PersistentDataType.STRING
+            );
+
+            if (id == null) {
+                placeholderCache.put(uuid, new String[]{
+                        "-", "-", "None", "1.0", "0.00", "0.00", "Unknown"
+                });
+                continue;
+            }
+
+            Block block = findBlock(id);
+            if (block == null
+                    || block.getType() != Material.SPAWNER
+                    || !(block.getState() instanceof CreatureSpawner spawner)
+                    || !isManaged(spawner)) {
+                placeholderCache.put(uuid, new String[]{
+                        "-", "-", "None", "1.0", "0.00", "0.00", "Unknown"
+                });
+                continue;
+            }
+
+            String type = spawner.getPersistentDataContainer().get(
+                    mobKey,
+                    PersistentDataType.STRING
+            );
+            String mutation = spawner.getPersistentDataContainer().get(
+                    mutationKey,
+                    PersistentDataType.STRING
+            );
+            int amount = spawner.getPersistentDataContainer().getOrDefault(
+                    amountKey,
+                    PersistentDataType.INTEGER,
+                    1
+            );
+
+            placeholderCache.put(uuid, new String[]{
+                    type == null ? "-" : pretty(type),
+                    String.valueOf(amount),
+                    mutation == null ? "None" : pretty(mutation),
+                    String.valueOf(mutation == null ? 1.0 : multiplier(mutation)),
+                    format(incomePerSecond(spawner)),
+                    format(balance(spawner)),
+                    ownerName(spawner)
+            });
+        }
+
+        // Verwijder spelers die inmiddels offline zijn.
+        placeholderCache.keySet().removeIf(uuid -> Bukkit.getPlayer(uuid) == null);
+    }
+
     private final class NeonExpansion extends PlaceholderExpansion {
 
         @Override
@@ -1082,67 +1152,25 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
 
         @Override
         public String onPlaceholderRequest(Player player, String params) {
-
-            if (player == null) {
+            if (player == null || params == null) {
                 return "";
             }
 
-            String id = player.getPersistentDataContainer().get(
-                    selectedKey,
-                    PersistentDataType.STRING
-            );
-
-            if (id == null) {
+            // Geen Bukkit block-, world-, PDC- of config-aanroepen hier:
+            // SimpleScore kan deze methode asynchroon uitvoeren.
+            String[] values = placeholderCache.get(player.getUniqueId());
+            if (values == null) {
                 return "-";
             }
-
-            Block block = findBlock(id);
-
-            if (block == null
-                    || !(block.getState() instanceof CreatureSpawner spawner)
-                    || !isManaged(spawner)) {
-                return "-";
-            }
-
-            String type = spawner.getPersistentDataContainer().get(
-                    mobKey,
-                    PersistentDataType.STRING
-            );
-
-            String mutation = spawner.getPersistentDataContainer().get(
-                    mutationKey,
-                    PersistentDataType.STRING
-            );
-
-            int amount = spawner.getPersistentDataContainer().getOrDefault(
-                    amountKey,
-                    PersistentDataType.INTEGER,
-                    1
-            );
 
             return switch (params.toLowerCase(Locale.ROOT)) {
-
-                case "type" ->
-                        type == null ? "-" : pretty(type);
-
-                case "amount" ->
-                        String.valueOf(amount);
-
-                case "mutation" ->
-                        mutation == null ? "None" : pretty(mutation);
-
-                case "multiplier" ->
-                        String.valueOf(mutation == null ? 1.0 : multiplier(mutation));
-
-                case "income" ->
-                        format(incomePerSecond(spawner));
-
-                case "stored" ->
-                        format(balance(spawner));
-
-                case "owner" ->
-                        ownerName(spawner);
-
+                case "type" -> values[0];
+                case "amount" -> values[1];
+                case "mutation" -> values[2];
+                case "multiplier" -> values[3];
+                case "income" -> values[4];
+                case "stored" -> values[5];
+                case "owner" -> values[6];
                 default -> null;
             };
         }
