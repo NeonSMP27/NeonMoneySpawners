@@ -1,5 +1,3 @@
-
-
 package nl.neonsmp.moneyspawners;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
@@ -18,6 +16,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -756,10 +755,15 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         player.openInventory(inv);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onGuiClick(InventoryClickEvent event) {
 
         if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+
+        // Herken de echte Money Spawner-GUI aan de titel.
+        if (!GUI_TITLE.equals(event.getView().getTitle())) {
             return;
         }
 
@@ -769,6 +773,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         );
 
         if (id == null) {
+            event.setCancelled(true);
             return;
         }
 
@@ -837,18 +842,12 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         openGui(player, spawner);
     }
 
-    // NIEUW: blokkeert slepen van emeralds en alle andere GUI-items.
-    @EventHandler
+    // Blokkeert iedere sleepactie in de Money Spawner-GUI.
+    // Herkenning via de GUI-titel voorkomt afhankelijkheid van speler-PDC.
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onGuiDrag(InventoryDragEvent event) {
 
-        if (!(event.getWhoClicked() instanceof Player player)) {
-            return;
-        }
-
-        if (!player.getPersistentDataContainer().has(
-                guiKey,
-                PersistentDataType.STRING
-        )) {
+        if (!GUI_TITLE.equals(event.getView().getTitle())) {
             return;
         }
 
