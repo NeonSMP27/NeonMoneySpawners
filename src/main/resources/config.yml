@@ -37,11 +37,44 @@ settings:
 spawners:
   ZOMBIE: 1.0
   SKELETON: 2.0
-  CREEPER: 5.0
   SPIDER: 3.0
   CAVE_SPIDER: 4.0
+  CREEPER: 5.0
+  PIGLIN: 6.0
+  WITCH: 8.0
   BLAZE: 10.0
   ENDERMAN: 12.0
-  WITCH: 8.0
-  PIGLIN: 6.0
   WITHER_SKELETON: 15.0
+
+mutations:
+  ELECTRIC:
+    display: '&b&lElectric Mutation Crystal'
+    material: 'LIGHTNING_ROD'
+    multiplier: 1.5
+  TOXIC:
+    display: '&2&lToxic Mutation Crystal'
+    material: 'SLIME_BALL'
+    multiplier: 1.75
+  INFERNAL:
+    display: '&c&lInfernal Mutation Crystal'
+    material: 'MAGMA_CREAM'
+    multiplier: 2.0
+  DIAMOND:
+    display: '&b&lDiamond Mutation Crystal'
+    material: 'DIAMOND'
+    multiplier: 2.5
+  COSMIC:
+    display: '&5&lCosmic Mutation Crystal'
+    material: 'AMETHYST_SHARD'
+    multiplier: 4.0
+  ROYAL:
+    display: '&6&lRoyal Mutation Crystal'
+    material: 'NETHER_STAR'
+    multiplier: 5.0
+
+# Offline income is calculated from the last saved timestamp when the spawner is accessed.
+offline:
+  enabled: true
+  # Maximum number of hours of income that can accumulate between accesses.
+  # Set to 0 for no cap.
+  max-hours: 24
