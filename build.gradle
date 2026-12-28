@@ -1,3 +1,4 @@
+
 plugins {
     id 'java'
 }
@@ -7,14 +8,20 @@ version = '1.0.0'
 
 repositories {
     mavenCentral()
-    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
-    maven { url = 'https://jitpack.io' }
+    maven {
+        url = 'https://repo.papermc.io/repository/maven-public/'
+    }
+    maven {
+        url = 'https://jitpack.io'
+    }
 }
 
-dependencies {compileOnly('com.github.MilkBowl:VaultAPI:1.7') {
-    exclude group: 'org.bukkit', module: 'bukkit'
-}
-    compileOnly 'com.github.MilkBowl:VaultAPI:1.7'
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.278-stable'
+
+    compileOnly('com.github.MilkBowl:VaultAPI:1.7') {
+        exclude group: 'org.bukkit', module: 'bukkit'
+    }
 }
 
 java {
