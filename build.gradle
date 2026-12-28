@@ -1,27 +1,23 @@
-
 plugins {
     id 'java'
 }
 
 group = 'nl.neonsmp'
-version = '1.0.0'
+version = '1.1.0'
 
 repositories {
     mavenCentral()
-    maven {
-        url = 'https://repo.papermc.io/repository/maven-public/'
-    }
-    maven {
-        url = 'https://jitpack.io'
-    }
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven { url = 'https://jitpack.io' }
+    maven { url = 'https://repo.extendedclip.com/content/repositories/placeholderapi/' }
 }
 
 dependencies {
     compileOnly 'io.papermc.paper:paper-api:26.3.build.278-stable'
-
     compileOnly('com.github.MilkBowl:VaultAPI:1.7') {
         exclude group: 'org.bukkit', module: 'bukkit'
     }
+    compileOnly 'me.clip:placeholderapi:2.11.6'
 }
 
 java {
