@@ -447,7 +447,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     private final class NeonExpansion extends PlaceholderExpansion {
         @Override public String getIdentifier() { return "neonspawners"; }
         @Override public String getAuthor() { return "NeonSMP"; }
-       @Override public String getVersion() { return getDescription().getVersion(); }
+        @Override public String getVersion() { return getDescription() getVersion(); }
         @Override public boolean persist() { return true; }
         @Override public String onPlaceholderRequest(Player player, String params) {
             if (player == null) return "";
