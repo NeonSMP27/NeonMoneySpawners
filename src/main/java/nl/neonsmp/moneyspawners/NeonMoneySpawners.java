@@ -1,3 +1,4 @@
+
 package nl.neonsmp.moneyspawners;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
@@ -13,7 +14,6 @@ import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.TileState;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -40,17 +40,24 @@ import java.util.Locale;
 import java.util.UUID;
 
 public final class NeonMoneySpawners extends JavaPlugin implements Listener {
+
     private Economy economy;
-    private NamespacedKey itemTypeKey, itemMutationKey, crystalKey, managedKey, mobKey, ownerKey;
-    private NamespacedKey balanceKey, lastKey, amountKey, mutationKey, guiKey, selectedKey;
+
+    private NamespacedKey itemTypeKey, itemMutationKey, crystalKey;
+    private NamespacedKey managedKey, mobKey, ownerKey;
+    private NamespacedKey balanceKey, lastKey, amountKey, mutationKey;
+    private NamespacedKey guiKey, selectedKey;
+
     private static final int MAX_SPAWNERS = 10000;
-    private long serverStartedAt;
     private static final String GUI_TITLE = "§8NeonSMP | Money Spawner";
+
+    private long serverStartedAt;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         serverStartedAt = System.currentTimeMillis();
+
         itemTypeKey = key("money_spawner_item");
         itemMutationKey = key("spawner_mutation");
         crystalKey = key("mutation_crystal");
@@ -65,123 +72,240 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         selectedKey = key("selected_location");
 
         if (!setupEconomy()) {
-            getLogger().severe("Vault economy not found. Install Vault and an economy provider such as EssentialsX Economy.");
+            getLogger().severe("Vault economy not found.");
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+
         getServer().getPluginManager().registerEvents(this, this);
+
         if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
             new NeonExpansion().register();
             getLogger().info("PlaceholderAPI expansion registered.");
-        } else {
-            getLogger().warning("PlaceholderAPI not found; SimpleScore placeholders are unavailable.");
         }
+
         getLogger().info("NeonMoneySpawners enabled. Max stack: " + MAX_SPAWNERS);
     }
 
-    private NamespacedKey key(String value) { return new NamespacedKey(this, value); }
+    private NamespacedKey key(String value) {
+        return new NamespacedKey(this, value);
+    }
 
     private boolean setupEconomy() {
         if (Bukkit.getPluginManager().getPlugin("Vault") == null) return false;
-        RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
+
+        RegisteredServiceProvider<Economy> rsp =
+                Bukkit.getServicesManager().getRegistration(Economy.class);
+
         if (rsp == null) return false;
+
         economy = rsp.getProvider();
         return economy != null;
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    public boolean onCommand(
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args
+    ) {
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             if (!sender.hasPermission("neonmoneyspawners.admin.reload")) {
                 sender.sendMessage(color("&cYou do not have permission."));
                 return true;
             }
+
             reloadConfig();
-            sender.sendMessage(color("&aNeonMoneySpawners configuration reloaded."));
+            sender.sendMessage(color("&aConfiguration reloaded."));
             return true;
         }
+
         if (args.length >= 3 && args[0].equalsIgnoreCase("give")) {
             if (!sender.hasPermission("neonmoneyspawners.admin.give")) {
                 sender.sendMessage(color("&cYou do not have permission."));
                 return true;
             }
+
             Player target = Bukkit.getPlayerExact(args[1]);
-            if (target == null) { sender.sendMessage(color("&cPlayer is not online.")); return true; }
-            EntityType type;
-            try { type = EntityType.valueOf(args[2].toUpperCase(Locale.ROOT)); }
-            catch (IllegalArgumentException ex) { sender.sendMessage(color("&cUnknown spawner type.")); return true; }
-            if (!getConfig().isConfigurationSection("spawners") || !getConfig().getConfigurationSection("spawners").contains(type.name())) {
-                sender.sendMessage(color("&cThis spawner type is not configured.")); return true;
+
+            if (target == null) {
+                sender.sendMessage(color("&cPlayer is not online."));
+                return true;
             }
+
+            EntityType type;
+
+            try {
+                type = EntityType.valueOf(args[2].toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                sender.sendMessage(color("&cUnknown spawner type."));
+                return true;
+            }
+
+            if (!getConfig().isConfigurationSection("spawners")
+                    || !getConfig().getConfigurationSection("spawners").contains(type.name())) {
+                sender.sendMessage(color("&cThis spawner type is not configured."));
+                return true;
+            }
+
             int amount = parseAmount(args, 3, 1, 64, sender);
             if (amount < 1) return true;
+
             giveItem(target, createSpawnerItem(type, amount, null));
-            sender.sendMessage(color("&aGiven " + amount + " " + pretty(type.name()) + " money spawner(s) to " + target.getName() + "."));
+
+            sender.sendMessage(color("&aGiven " + amount + " "
+                    + pretty(type.name()) + " spawner(s) to " + target.getName() + "."));
+
             return true;
         }
-        if (args.length >= 4 && args[0].equalsIgnoreCase("crystal") && args[1].equalsIgnoreCase("give")) {
+
+        if (args.length >= 4
+                && args[0].equalsIgnoreCase("crystal")
+                && args[1].equalsIgnoreCase("give")) {
+
             if (!sender.hasPermission("neonmoneyspawners.admin.crystal")) {
                 sender.sendMessage(color("&cYou do not have permission."));
                 return true;
             }
+
             Player target = Bukkit.getPlayerExact(args[2]);
-            if (target == null) { sender.sendMessage(color("&cPlayer is not online.")); return true; }
-            String mutation = args[3].toUpperCase(Locale.ROOT);
-            if (!getConfig().isConfigurationSection("mutations") || !getConfig().getConfigurationSection("mutations").contains(mutation)) {
-                sender.sendMessage(color("&cUnknown mutation: " + mutation)); return true;
+
+            if (target == null) {
+                sender.sendMessage(color("&cPlayer is not online."));
+                return true;
             }
+
+            String mutation = args[3].toUpperCase(Locale.ROOT);
+
+            if (!getConfig().isConfigurationSection("mutations")
+                    || !getConfig().getConfigurationSection("mutations").contains(mutation)) {
+                sender.sendMessage(color("&cUnknown mutation: " + mutation));
+                return true;
+            }
+
             int amount = parseAmount(args, 4, 1, 64, sender);
             if (amount < 1) return true;
+
             giveItem(target, createCrystal(mutation, amount));
-            sender.sendMessage(color("&aGiven " + amount + " " + pretty(mutation) + " Crystal(s) to " + target.getName() + "."));
+
+            sender.sendMessage(color("&aGiven " + amount + " "
+                    + pretty(mutation) + " Crystal(s) to " + target.getName() + "."));
+
             return true;
         }
+
         sender.sendMessage(color("&e/nms give <player> <mob> [amount]"));
         sender.sendMessage(color("&e/nms crystal give <player> <mutation> [amount]"));
         sender.sendMessage(color("&e/nms reload"));
+
         return true;
     }
 
-    private int parseAmount(String[] args, int index, int min, int max, CommandSender sender) {
+    private int parseAmount(
+            String[] args,
+            int index,
+            int min,
+            int max,
+            CommandSender sender
+    ) {
         if (args.length <= index) return 1;
-        try { return Math.max(min, Math.min(max, Integer.parseInt(args[index]))); }
-        catch (NumberFormatException ex) { sender.sendMessage(color("&cAmount must be a number.")); return -1; }
+
+        try {
+            return Math.max(min, Math.min(max, Integer.parseInt(args[index])));
+        } catch (NumberFormatException ex) {
+            sender.sendMessage(color("&cAmount must be a number."));
+            return -1;
+        }
     }
 
     private void giveItem(Player player, ItemStack item) {
-        for (ItemStack leftover : player.getInventory().addItem(item).values())
+        for (ItemStack leftover : player.getInventory().addItem(item).values()) {
             player.getWorld().dropItemNaturally(player.getLocation(), leftover);
+        }
     }
 
-    private ItemStack createSpawnerItem(EntityType type, int amount, String mutation) {
-        ItemStack item = new ItemStack(Material.SPAWNER, Math.max(1, Math.min(64, amount)));
+    private ItemStack createSpawnerItem(
+            EntityType type,
+            int amount,
+            String mutation
+    ) {
+        ItemStack item = new ItemStack(
+                Material.SPAWNER,
+                Math.max(1, Math.min(64, amount))
+        );
+
         ItemMeta meta = item.getItemMeta();
+
         meta.setDisplayName(color("&b" + pretty(type.name()) + " Money Spawner"));
+
         List<String> lore = new ArrayList<>();
         lore.add(color("&7Generates money only."));
         lore.add(color("&7No mobs, drops or XP."));
-        if (mutation != null) lore.add(color("&dMutation: " + pretty(mutation)));
-        lore.add(color("&ePlace to activate. Right-click a same-type spawner to merge."));
+
+        if (mutation != null) {
+            lore.add(color("&dMutation: " + pretty(mutation)));
+        }
+
+        lore.add(color("&ePlace to activate."));
+        lore.add(color("&eRight-click a same-type spawner to merge."));
+
         meta.setLore(lore);
-        meta.getPersistentDataContainer().set(itemTypeKey, PersistentDataType.STRING, type.name());
-        if (mutation != null) meta.getPersistentDataContainer().set(itemMutationKey, PersistentDataType.STRING, mutation);
+
+        meta.getPersistentDataContainer().set(
+                itemTypeKey,
+                PersistentDataType.STRING,
+                type.name()
+        );
+
+        if (mutation != null) {
+            meta.getPersistentDataContainer().set(
+                    itemMutationKey,
+                    PersistentDataType.STRING,
+                    mutation
+            );
+        }
+
         item.setItemMeta(meta);
         return item;
     }
 
     private ItemStack createCrystal(String mutation, int amount) {
-        Material material = Material.matchMaterial(getConfig().getString("mutations." + mutation + ".material", "AMETHYST_SHARD"));
+        Material material = Material.matchMaterial(
+                getConfig().getString(
+                        "mutations." + mutation + ".material",
+                        "AMETHYST_SHARD"
+                )
+        );
+
         if (material == null) material = Material.AMETHYST_SHARD;
-        ItemStack item = new ItemStack(material, Math.max(1, Math.min(64, amount)));
+
+        ItemStack item = new ItemStack(
+                material,
+                Math.max(1, Math.min(64, amount))
+        );
+
         ItemMeta meta = item.getItemMeta();
-        String display = getConfig().getString("mutations." + mutation + ".display", "&d" + pretty(mutation) + " Mutation Crystal");
+
+        String display = getConfig().getString(
+                "mutations." + mutation + ".display",
+                "&d" + pretty(mutation) + " Mutation Crystal"
+        );
+
         meta.setDisplayName(color(display));
-        List<String> lore = new ArrayList<>();
-        lore.add(color("&7Apply this crystal to a money spawner."));
-        lore.add(color("&7Multiplier: &f" + multiplier(mutation) + "x"));
-        lore.add(color("&8NeonMoneySpawners crystal"));
-        meta.setLore(lore);
-        meta.getPersistentDataContainer().set(crystalKey, PersistentDataType.STRING, mutation);
+
+        meta.setLore(List.of(
+                color("&7Apply this crystal to a money spawner."),
+                color("&7Multiplier: &f" + multiplier(mutation) + "x"),
+                color("&8NeonMoneySpawners crystal")
+        ));
+
+        meta.getPersistentDataContainer().set(
+                crystalKey,
+                PersistentDataType.STRING,
+                mutation
+        );
+
         item.setItemMeta(meta);
         return item;
     }
@@ -189,280 +313,640 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlace(BlockPlaceEvent event) {
         ItemStack hand = event.getItemInHand();
+
         if (hand.getType() != Material.SPAWNER || !hand.hasItemMeta()) return;
-        PersistentDataContainer itemPdc = hand.getItemMeta().getPersistentDataContainer();
+
+        PersistentDataContainer itemPdc =
+                hand.getItemMeta().getPersistentDataContainer();
+
         String typeName = itemPdc.get(itemTypeKey, PersistentDataType.STRING);
+
         if (typeName == null) return;
+
         String mutation = itemPdc.get(itemMutationKey, PersistentDataType.STRING);
+
         Block block = event.getBlockPlaced();
         Player player = event.getPlayer();
+
         Bukkit.getScheduler().runTask(this, () -> {
-            if (block.getType() != Material.SPAWNER || !(block.getState() instanceof CreatureSpawner spawner)) return;
-            try { spawner.setSpawnedType(EntityType.valueOf(typeName)); }
-            catch (IllegalArgumentException ex) { return; }
+            if (block.getType() != Material.SPAWNER
+                    || !(block.getState() instanceof CreatureSpawner spawner)) return;
+
+            try {
+                spawner.setSpawnedType(EntityType.valueOf(typeName));
+            } catch (IllegalArgumentException ex) {
+                return;
+            }
+
             PersistentDataContainer pdc = spawner.getPersistentDataContainer();
+
             pdc.set(managedKey, PersistentDataType.BYTE, (byte) 1);
             pdc.set(mobKey, PersistentDataType.STRING, typeName);
             pdc.set(ownerKey, PersistentDataType.STRING, player.getUniqueId().toString());
             pdc.set(balanceKey, PersistentDataType.DOUBLE, 0.0);
             pdc.set(lastKey, PersistentDataType.LONG, System.currentTimeMillis());
             pdc.set(amountKey, PersistentDataType.INTEGER, 1);
-            if (mutation != null) pdc.set(mutationKey, PersistentDataType.STRING, mutation);
+
+            if (mutation != null) {
+                pdc.set(mutationKey, PersistentDataType.STRING, mutation);
+            }
+
             spawner.update(true, false);
-            player.sendMessage(color("&aPlaced " + pretty(typeName) + " Money Spawner. &7Right-click to view or merge."));
+
+            player.sendMessage(color("&aPlaced " + pretty(typeName)
+                    + " Money Spawner. &7Right-click to view or merge."));
         });
     }
 
     @EventHandler
     public void onSpawnerSpawn(SpawnerSpawnEvent event) {
-        if (isManaged(event.getSpawner())) event.setCancelled(true);
+        if (isManaged(event.getSpawner())) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
-        if (!(event.getClickedBlock().getState() instanceof CreatureSpawner spawner) || !isManaged(spawner)) return;
+        if (event.getHand() != EquipmentSlot.HAND
+                || event.getAction() != Action.RIGHT_CLICK_BLOCK
+                || event.getClickedBlock() == null) return;
+
+        if (!(event.getClickedBlock().getState() instanceof CreatureSpawner spawner)
+                || !isManaged(spawner)) return;
+
         Player player = event.getPlayer();
         ItemStack hand = player.getInventory().getItemInMainHand();
+
         if (hand.hasItemMeta()) {
-            PersistentDataContainer itemPdc = hand.getItemMeta().getPersistentDataContainer();
+            PersistentDataContainer itemPdc =
+                    hand.getItemMeta().getPersistentDataContainer();
+
             String crystal = itemPdc.get(crystalKey, PersistentDataType.STRING);
-            if (crystal != null && getConfig().isConfigurationSection("mutations." + crystal)) {
+
+            if (crystal != null
+                    && getConfig().isConfigurationSection("mutations." + crystal)) {
+
                 event.setCancelled(true);
+
                 if (!player.hasPermission("neonmoneyspawners.crystal.use")) {
                     player.sendMessage(color("&cYou do not have permission to use Mutation Crystals."));
                     return;
                 }
+
                 applyCrystal(player, spawner, hand, crystal);
                 return;
             }
+
             String mergeType = itemPdc.get(itemTypeKey, PersistentDataType.STRING);
+
             if (mergeType != null) {
                 event.setCancelled(true);
+
                 if (!player.hasPermission("neonmoneyspawners.merge")) {
                     player.sendMessage(color("&cYou do not have permission to merge spawners."));
                     return;
                 }
+
                 mergeSpawner(player, spawner, hand, mergeType);
                 return;
             }
         }
+
         event.setCancelled(true);
-        UUID owner = owner(spawner);
+
         if (!player.hasPermission("neonmoneyspawners.use")) {
             player.sendMessage(color("&cYou do not have permission to use money spawners."));
             return;
         }
-        if (!canUse(player, owner)) { player.sendMessage(color("&cYou do not own this spawner.")); return; }
-        player.getPersistentDataContainer().set(selectedKey, PersistentDataType.STRING, locationId(spawner));
+
+        if (!canUse(player, owner(spawner))) {
+            player.sendMessage(color("&cYou do not own this spawner."));
+            return;
+        }
+
+        player.getPersistentDataContainer().set(
+                selectedKey,
+                PersistentDataType.STRING,
+                locationId(spawner)
+        );
+
         openGui(player, spawner);
     }
 
-    private void applyCrystal(Player player, CreatureSpawner spawner, ItemStack hand, String crystal) {
-        if (!canUse(player, owner(spawner))) { player.sendMessage(color("&cYou do not own this spawner.")); return; }
-        PersistentDataContainer pdc = spawner.getPersistentDataContainer();
-        if (pdc.has(mutationKey, PersistentDataType.STRING)) {
-            player.sendMessage(color("&cThis spawner already has a mutation.")); return;
+    // Apply a new mutation and return the old crystal if one existed.
+    private void applyCrystal(
+            Player player,
+            CreatureSpawner spawner,
+            ItemStack hand,
+            String crystal
+    ) {
+        if (!canUse(player, owner(spawner))) {
+            player.sendMessage(color("&cYou do not own this spawner."));
+            return;
         }
+
+        PersistentDataContainer pdc = spawner.getPersistentDataContainer();
+
+        String oldMutation = pdc.get(
+                mutationKey,
+                PersistentDataType.STRING
+        );
+
+        if (crystal.equalsIgnoreCase(oldMutation == null ? "" : oldMutation)) {
+            player.sendMessage(color("&cThis spawner already has this mutation."));
+            return;
+        }
+
+        // Return the previous mutation crystal.
+        if (oldMutation != null) {
+            giveItem(player, createCrystal(oldMutation, 1));
+        }
+
+        // Apply the new mutation.
         pdc.set(mutationKey, PersistentDataType.STRING, crystal);
+
         spawner.update(true, false);
+
+        // Consume one of the new crystals.
         consumeOne(player, hand);
-        player.sendMessage(color("&aMutation applied: &d" + pretty(crystal) + " &7(" + multiplier(crystal) + "x)"));
+
+        player.sendMessage(color("&aMutation changed to &d"
+                + pretty(crystal) + " &7(" + multiplier(crystal) + "x)"));
+
+        if (oldMutation != null) {
+            player.sendMessage(color("&aYour old "
+                    + pretty(oldMutation) + " Crystal was returned."));
+        }
     }
 
-    private void mergeSpawner(Player player, CreatureSpawner spawner, ItemStack hand, String type) {
-        if (!canUse(player, owner(spawner))) { player.sendMessage(color("&cYou do not own this spawner.")); return; }
-        String currentType = spawner.getPersistentDataContainer().get(mobKey, PersistentDataType.STRING);
+    private void mergeSpawner(
+            Player player,
+            CreatureSpawner spawner,
+            ItemStack hand,
+            String type
+    ) {
+        if (!canUse(player, owner(spawner))) {
+            player.sendMessage(color("&cYou do not own this spawner."));
+            return;
+        }
+
+        String currentType = spawner.getPersistentDataContainer()
+                .get(mobKey, PersistentDataType.STRING);
+
         if (currentType == null || !currentType.equalsIgnoreCase(type)) {
-            player.sendMessage(color("&cYou can only merge the same spawner type.")); return;
+            player.sendMessage(color("&cYou can only merge the same spawner type."));
+            return;
         }
-        String itemMutation = hand.getItemMeta().getPersistentDataContainer().get(itemMutationKey, PersistentDataType.STRING);
-        String blockMutation = spawner.getPersistentDataContainer().get(mutationKey, PersistentDataType.STRING);
-        if (itemMutation == null ? blockMutation != null : !itemMutation.equals(blockMutation)) {
-            player.sendMessage(color("&cSpawner mutations must match to merge.")); return;
+
+        String itemMutation = hand.getItemMeta()
+                .getPersistentDataContainer()
+                .get(itemMutationKey, PersistentDataType.STRING);
+
+        String blockMutation = spawner.getPersistentDataContainer()
+                .get(mutationKey, PersistentDataType.STRING);
+
+        if (itemMutation == null
+                ? blockMutation != null
+                : !itemMutation.equals(blockMutation)) {
+
+            player.sendMessage(color("&cSpawner mutations must match to merge."));
+            return;
         }
-        int current = spawner.getPersistentDataContainer().getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
+        int current = spawner.getPersistentDataContainer()
+                .getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
         int add = hand.getAmount();
+
         if (current + add > MAX_SPAWNERS) {
-            player.sendMessage(color("&cMaximum is " + MAX_SPAWNERS + " spawners per block. You can add " + (MAX_SPAWNERS - current) + " more.")); return;
+            player.sendMessage(color("&cMaximum is " + MAX_SPAWNERS
+                    + " spawners per block. You can add "
+                    + (MAX_SPAWNERS - current) + " more."));
+            return;
         }
+
         accrue(spawner);
-        spawner.getPersistentDataContainer().set(amountKey, PersistentDataType.INTEGER, current + add);
+
+        spawner.getPersistentDataContainer().set(
+                amountKey,
+                PersistentDataType.INTEGER,
+                current + add
+        );
+
         spawner.update(true, false);
+
         player.getInventory().setItemInMainHand(null);
-        player.sendMessage(color("&aMerged " + add + " spawner(s). Total: &e" + (current + add) + "/" + MAX_SPAWNERS));
+
+        player.sendMessage(color("&aMerged " + add
+                + " spawner(s). Total: &e"
+                + (current + add) + "/" + MAX_SPAWNERS));
     }
 
     private void consumeOne(Player player, ItemStack hand) {
-        if (hand.getAmount() <= 1) player.getInventory().setItemInMainHand(null);
-        else hand.setAmount(hand.getAmount() - 1);
+        if (hand.getAmount() <= 1) {
+            player.getInventory().setItemInMainHand(null);
+        } else {
+            hand.setAmount(hand.getAmount() - 1);
+        }
     }
 
     @EventHandler
     public void onBreak(BlockBreakEvent event) {
-        if (!(event.getBlock().getState() instanceof CreatureSpawner spawner) || !isManaged(spawner)) return;
+        if (!(event.getBlock().getState() instanceof CreatureSpawner spawner)
+                || !isManaged(spawner)) return;
+
         Player player = event.getPlayer();
-        if (!player.hasPermission("neonmoneyspawners.use") || !canUse(player, owner(spawner))) {
+
+        if (!player.hasPermission("neonmoneyspawners.use")
+                || !canUse(player, owner(spawner))) {
+
             event.setCancelled(true);
             player.sendMessage(color("&cYou do not own this spawner."));
             return;
         }
+
         accrue(spawner);
+
         event.setDropItems(false);
         event.setExpToDrop(0);
-        String type = spawner.getPersistentDataContainer().get(mobKey, PersistentDataType.STRING);
-        String mutation = spawner.getPersistentDataContainer().get(mutationKey, PersistentDataType.STRING);
-        int amount = spawner.getPersistentDataContainer().getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
+        String type = spawner.getPersistentDataContainer()
+                .get(mobKey, PersistentDataType.STRING);
+
+        String mutation = spawner.getPersistentDataContainer()
+                .get(mutationKey, PersistentDataType.STRING);
+
+        int amount = spawner.getPersistentDataContainer()
+                .getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
         EntityType entityType;
-        try { entityType = EntityType.valueOf(type == null ? "ZOMBIE" : type); }
-        catch (IllegalArgumentException ex) { entityType = EntityType.ZOMBIE; }
+
+        try {
+            entityType = EntityType.valueOf(type == null ? "ZOMBIE" : type);
+        } catch (IllegalArgumentException ex) {
+            entityType = EntityType.ZOMBIE;
+        }
+
+        // Return ordinary spawners without a mutation.
         int remaining = amount;
+
         while (remaining > 0) {
             int stack = Math.min(64, remaining);
-            event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation().add(.5, .5, .5), createSpawnerItem(entityType, stack, mutation));
+
+            giveItem(
+                    player,
+                    createSpawnerItem(entityType, stack, null)
+            );
+
             remaining -= stack;
         }
+
+        // Return the mutation crystal separately.
+        if (mutation != null) {
+            giveItem(player, createCrystal(mutation, 1));
+
+            player.sendMessage(color("&dYour "
+                    + pretty(mutation) + " Mutation Crystal was returned!"));
+        }
+
+        player.sendMessage(color("&aYou recovered "
+                + amount + " spawner(s)!"));
     }
 
     private void openGui(Player player, CreatureSpawner spawner) {
         accrue(spawner);
         spawner.update(true, false);
-        String type = spawner.getPersistentDataContainer().get(mobKey, PersistentDataType.STRING);
-        String mutation = spawner.getPersistentDataContainer().get(mutationKey, PersistentDataType.STRING);
+
+        String type = spawner.getPersistentDataContainer()
+                .get(mobKey, PersistentDataType.STRING);
+
+        String mutation = spawner.getPersistentDataContainer()
+                .get(mutationKey, PersistentDataType.STRING);
+
         double bal = balance(spawner);
         double rate = incomePerSecond(spawner);
-        int amount = spawner.getPersistentDataContainer().getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
+        int amount = spawner.getPersistentDataContainer()
+                .getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
         Inventory inv = Bukkit.createInventory(null, 27, GUI_TITLE);
+
         ItemStack info = new ItemStack(Material.SPAWNER);
         ItemMeta im = info.getItemMeta();
-        im.setDisplayName(color("&b" + pretty(type == null ? "ZOMBIE" : type) + " Money Spawner"));
-        im.setLore(List.of(color("&7Amount: &f" + amount + "/" + MAX_SPAWNERS),
+
+        im.setDisplayName(color("&b"
+                + pretty(type == null ? "ZOMBIE" : type)
+                + " Money Spawner"));
+
+        im.setLore(List.of(
+                color("&7Amount: &f" + amount + "/" + MAX_SPAWNERS),
                 color("&7Mutation: &d" + (mutation == null ? "None" : pretty(mutation))),
-                color("&7Multiplier: &f" + (mutation == null ? "1.0" : multiplier(mutation)) + "x"),
+                color("&7Multiplier: &f" + (mutation == null ? 1.0 : multiplier(mutation)) + "x"),
                 color("&7Income: &a$" + format(rate) + "/second"),
                 color("&7Stored: &6$" + format(bal)),
-                color("&7Owner: &f" + ownerName(spawner))));
+                color("&7Owner: &f" + ownerName(spawner))
+        ));
+
         info.setItemMeta(im);
         inv.setItem(11, info);
+
         ItemStack collect = new ItemStack(Material.EMERALD);
         ItemMeta cm = collect.getItemMeta();
+
         cm.setDisplayName(color("&aCollect money"));
         cm.setLore(List.of(color("&7Click to collect &a$" + format(bal))));
+
         collect.setItemMeta(cm);
         inv.setItem(15, collect);
-        player.getPersistentDataContainer().set(guiKey, PersistentDataType.STRING, locationId(spawner));
+
+        player.getPersistentDataContainer().set(
+                guiKey,
+                PersistentDataType.STRING,
+                locationId(spawner)
+        );
+
         player.openInventory(inv);
     }
 
     @EventHandler
     public void onGuiClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        String id = player.getPersistentDataContainer().get(guiKey, PersistentDataType.STRING);
+
+        String id = player.getPersistentDataContainer()
+                .get(guiKey, PersistentDataType.STRING);
+
         if (id == null) return;
+
         event.setCancelled(true);
-        if (event.getClickedInventory() != event.getView().getTopInventory() || event.getRawSlot() != 15) return;
+
+        if (event.getClickedInventory() != event.getView().getTopInventory()
+                || event.getRawSlot() != 15) return;
+
         Block block = findBlock(id);
-        if (block == null || !(block.getState() instanceof CreatureSpawner spawner) || !isManaged(spawner)) {
-            player.closeInventory(); return;
+
+        if (block == null
+                || !(block.getState() instanceof CreatureSpawner spawner)
+                || !isManaged(spawner)) {
+
+            player.closeInventory();
+            return;
         }
+
         if (!player.hasPermission("neonmoneyspawners.collect")) {
             player.sendMessage(color("&cYou do not have permission to collect spawner money."));
             return;
         }
-        if (!canUse(player, owner(spawner))) { player.closeInventory(); return; }
+
+        if (!canUse(player, owner(spawner))) {
+            player.closeInventory();
+            return;
+        }
+
         accrue(spawner);
+
         double amount = balance(spawner);
-        if (amount <= 0) { player.sendMessage(color("&cNo money stored yet.")); return; }
+
+        if (amount <= 0) {
+            player.sendMessage(color("&cNo money stored yet."));
+            return;
+        }
+
         var response = economy.depositPlayer((OfflinePlayer) player, amount);
-        if (!response.transactionSuccess()) { player.sendMessage(color("&cPayment failed: " + response.errorMessage)); return; }
-        spawner.getPersistentDataContainer().set(balanceKey, PersistentDataType.DOUBLE, 0.0);
+
+        if (!response.transactionSuccess()) {
+            player.sendMessage(color("&cPayment failed: " + response.errorMessage));
+            return;
+        }
+
+        spawner.getPersistentDataContainer().set(
+                balanceKey,
+                PersistentDataType.DOUBLE,
+                0.0
+        );
+
         spawner.update(true, false);
+
         player.sendMessage(color("&aCollected $" + format(amount) + "!"));
+
         openGui(player, spawner);
     }
 
     @EventHandler
     public void onGuiClose(InventoryCloseEvent event) {
-        if (event.getPlayer() instanceof Player player) player.getPersistentDataContainer().remove(guiKey);
+        if (event.getPlayer() instanceof Player player) {
+            player.getPersistentDataContainer().remove(guiKey);
+        }
     }
 
     private void accrue(CreatureSpawner spawner) {
         PersistentDataContainer pdc = spawner.getPersistentDataContainer();
+
         long now = System.currentTimeMillis();
-        long last = pdc.getOrDefault(lastKey, PersistentDataType.LONG, now);
-        double bal = pdc.getOrDefault(balanceKey, PersistentDataType.DOUBLE, 0.0);
+
+        long last = pdc.getOrDefault(
+                lastKey,
+                PersistentDataType.LONG,
+                now
+        );
+
+        double bal = pdc.getOrDefault(
+                balanceKey,
+                PersistentDataType.DOUBLE,
+                0.0
+        );
+
         long accrualStart = last;
+
         if (!getConfig().getBoolean("offline.enabled", true)) {
-            // When offline income is disabled, do not count time before this server process started.
             accrualStart = Math.max(last, serverStartedAt);
         }
+
         long elapsedMillis = Math.max(0L, now - accrualStart);
+
         double maxHours = getConfig().getDouble("offline.max-hours", 24.0);
-        if (maxHours > 0) elapsedMillis = Math.min(elapsedMillis, (long) (maxHours * 3_600_000L));
-        if (elapsedMillis > 0) bal += incomePerSecond(spawner) * (elapsedMillis / 1000.0);
+
+        if (maxHours > 0) {
+            elapsedMillis = Math.min(
+                    elapsedMillis,
+                    (long) (maxHours * 3_600_000L)
+            );
+        }
+
+        if (elapsedMillis > 0) {
+            bal += incomePerSecond(spawner) * (elapsedMillis / 1000.0);
+        }
+
         pdc.set(balanceKey, PersistentDataType.DOUBLE, bal);
         pdc.set(lastKey, PersistentDataType.LONG, now);
     }
 
     private double incomePerSecond(CreatureSpawner spawner) {
-        String type = spawner.getPersistentDataContainer().get(mobKey, PersistentDataType.STRING);
+        String type = spawner.getPersistentDataContainer()
+                .get(mobKey, PersistentDataType.STRING);
+
         if (type == null) return 0;
-        int amount = spawner.getPersistentDataContainer().getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
-        String mutation = spawner.getPersistentDataContainer().get(mutationKey, PersistentDataType.STRING);
-        return getConfig().getDouble("spawners." + type, 0.0) * amount * (mutation == null ? 1.0 : multiplier(mutation));
+
+        int amount = spawner.getPersistentDataContainer()
+                .getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
+        String mutation = spawner.getPersistentDataContainer()
+                .get(mutationKey, PersistentDataType.STRING);
+
+        return getConfig().getDouble("spawners." + type, 0.0)
+                * amount
+                * (mutation == null ? 1.0 : multiplier(mutation));
     }
 
-    private double multiplier(String mutation) { return getConfig().getDouble("mutations." + mutation + ".multiplier", 1.0); }
-    private boolean isManaged(TileState state) { return state.getPersistentDataContainer().has(managedKey, PersistentDataType.BYTE); }
+    private double multiplier(String mutation) {
+        return getConfig().getDouble(
+                "mutations." + mutation + ".multiplier",
+                1.0
+        );
+    }
+
+    private boolean isManaged(TileState state) {
+        return state.getPersistentDataContainer()
+                .has(managedKey, PersistentDataType.BYTE);
+    }
+
     private UUID owner(TileState state) {
-        String value = state.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
-        try { return value == null ? null : UUID.fromString(value); } catch (IllegalArgumentException ex) { return null; }
+        String value = state.getPersistentDataContainer()
+                .get(ownerKey, PersistentDataType.STRING);
+
+        try {
+            return value == null ? null : UUID.fromString(value);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
+
     private boolean canUse(Player player, UUID owner) {
-        return player.hasPermission("neonmoneyspawners.admin.bypass") || (owner != null && owner.equals(player.getUniqueId()));
+        return player.hasPermission("neonmoneyspawners.admin.bypass")
+                || (owner != null && owner.equals(player.getUniqueId()));
     }
-    private double balance(TileState state) { return state.getPersistentDataContainer().getOrDefault(balanceKey, PersistentDataType.DOUBLE, 0.0); }
-    private String ownerName(TileState state) { UUID id = owner(state); if (id == null) return "Unknown"; String name = Bukkit.getOfflinePlayer(id).getName(); return name == null ? "Unknown" : name; }
-    private String locationId(TileState state) { var l = state.getLocation(); return l.getWorld().getName() + ";" + l.getBlockX() + ";" + l.getBlockY() + ";" + l.getBlockZ(); }
+
+    private double balance(TileState state) {
+        return state.getPersistentDataContainer()
+                .getOrDefault(balanceKey, PersistentDataType.DOUBLE, 0.0);
+    }
+
+    private String ownerName(TileState state) {
+        UUID id = owner(state);
+
+        if (id == null) return "Unknown";
+
+        String name = Bukkit.getOfflinePlayer(id).getName();
+
+        return name == null ? "Unknown" : name;
+    }
+
+    private String locationId(TileState state) {
+        var l = state.getLocation();
+
+        return l.getWorld().getName() + ";"
+                + l.getBlockX() + ";"
+                + l.getBlockY() + ";"
+                + l.getBlockZ();
+    }
+
     private Block findBlock(String id) {
         String[] p = id.split(";", 4);
+
         if (p.length != 4) return null;
+
         World world = Bukkit.getWorld(p[0]);
+
         if (world == null) return null;
+
         try {
-            int x = Integer.parseInt(p[1]), y = Integer.parseInt(p[2]), z = Integer.parseInt(p[3]);
+            int x = Integer.parseInt(p[1]);
+            int y = Integer.parseInt(p[2]);
+            int z = Integer.parseInt(p[3]);
+
             if (!world.isChunkLoaded(x >> 4, z >> 4)) return null;
+
             return world.getBlockAt(x, y, z);
-        } catch (NumberFormatException ex) { return null; }
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
+
     private String pretty(String value) {
         String[] parts = value.toLowerCase(Locale.ROOT).split("_");
+
         StringBuilder out = new StringBuilder();
-        for (String part : parts) { if (!out.isEmpty()) out.append(' '); out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1)); }
+
+        for (String part : parts) {
+            if (!out.isEmpty()) out.append(' ');
+
+            out.append(Character.toUpperCase(part.charAt(0)))
+                    .append(part.substring(1));
+        }
+
         return out.toString();
     }
-    private String color(String text) { return ChatColor.translateAlternateColorCodes('&', text == null ? "" : text); }
-    private String format(double value) { return String.format(Locale.US, "%,.2f", value); }
+
+    private String color(String text) {
+        return ChatColor.translateAlternateColorCodes('&', text == null ? "" : text);
+    }
+
+    private String format(double value) {
+        return String.format(Locale.US, "%,.2f", value);
+    }
 
     private final class NeonExpansion extends PlaceholderExpansion {
-        @Override public String getIdentifier() { return "neonspawners"; }
-        @Override public String getAuthor() { return "NeonSMP"; }
-       @Override public String getVersion() { return NeonMoneySpawners.this.getPluginMeta().getVersion(); }
-        @Override public boolean persist() { return true; }
-        @Override public String onPlaceholderRequest(Player player, String params) {
+
+        @Override
+        public String getIdentifier() {
+            return "neonspawners";
+        }
+
+        @Override
+        public String getAuthor() {
+            return "NeonSMP";
+        }
+
+        @Override
+        public String getVersion() {
+            return NeonMoneySpawners.this.getPluginMeta().getVersion();
+        }
+
+        @Override
+        public boolean persist() {
+            return true;
+        }
+
+        @Override
+        public String onPlaceholderRequest(Player player, String params) {
             if (player == null) return "";
-            String id = player.getPersistentDataContainer().get(selectedKey, PersistentDataType.STRING);
+
+            String id = player.getPersistentDataContainer()
+                    .get(selectedKey, PersistentDataType.STRING);
+
             if (id == null) return "-";
+
             Block block = findBlock(id);
-            if (block == null || !(block.getState() instanceof CreatureSpawner spawner) || !isManaged(spawner)) return "-";
-            String type = spawner.getPersistentDataContainer().get(mobKey, PersistentDataType.STRING);
-            String mutation = spawner.getPersistentDataContainer().get(mutationKey, PersistentDataType.STRING);
-            int amount = spawner.getPersistentDataContainer().getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
+            if (block == null
+                    || !(block.getState() instanceof CreatureSpawner spawner)
+                    || !isManaged(spawner)) return "-";
+
+            String type = spawner.getPersistentDataContainer()
+                    .get(mobKey, PersistentDataType.STRING);
+
+            String mutation = spawner.getPersistentDataContainer()
+                    .get(mutationKey, PersistentDataType.STRING);
+
+            int amount = spawner.getPersistentDataContainer()
+                    .getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+
             return switch (params.toLowerCase(Locale.ROOT)) {
                 case "type" -> type == null ? "-" : pretty(type);
                 case "amount" -> String.valueOf(amount);
                 case "mutation" -> mutation == null ? "None" : pretty(mutation);
-                case "multiplier" -> String.valueOf(mutation == null ? 1.0 : multiplier(mutation));
+                case "multiplier" -> String.valueOf(
+                        mutation == null ? 1.0 : multiplier(mutation)
+                );
                 case "income" -> format(incomePerSecond(spawner));
                 case "stored" -> format(balance(spawner));
                 case "owner" -> ownerName(spawner);
