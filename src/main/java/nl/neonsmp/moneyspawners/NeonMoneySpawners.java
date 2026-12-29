@@ -9,6 +9,13 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.Chunk;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.event.world.ChunkLoadEvent;
+import java.io.File;
+import java.io.IOException;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Comparator;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.TileState;
@@ -62,6 +69,8 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     private static final String GUI_TITLE = "§8NeonSMP | Money Spawner";
     private static final String MENU_PREFIX = "§8NeonSMP | Spawners ";
     private final ConcurrentMap<UUID, Double> totalIncomeCache = new ConcurrentHashMap<>();
+    private File registryFile;
+    private YamlConfiguration registry;
 
     @Override
     public void onEnable() {
@@ -91,7 +100,18 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
             return;
         }
 
+        registryFile = new File(getDataFolder(), "spawners.yml");
+        if (!getDataFolder().exists()) getDataFolder().mkdirs();
+        registry = YamlConfiguration.loadConfiguration(registryFile);
+
         getServer().getPluginManager().registerEvents(this, this);
+        // Eenmalige/doorlopende migratie: alleen chunks die toch al geladen zijn.
+        // Nieuwe chunks worden bij ChunkLoadEvent automatisch gecontroleerd.
+
+        for (World world : Bukkit.getWorlds()) {
+            for (Chunk chunk : world.getLoadedChunks()) registerChunkSpawners(chunk);
+        }
+        saveRegistry();
 
         // Lees spawnergegevens alleen op de hoofdthread; SimpleScore leest daarna de cache.
         Bukkit.getScheduler().runTaskTimer(this, this::refreshPlaceholderCache, 1L, 20L);
@@ -422,6 +442,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
             }
 
             spawner.update(true, false);
+            syncRegistry(spawner);
 
             player.sendMessage(color(
                     "&aPlaced " + pretty(typeName)
@@ -557,6 +578,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         pdc.set(mutationKey, PersistentDataType.STRING, crystal);
 
         spawner.update(true, false);
+        syncRegistry(spawner);
 
         consumeOne(player, hand);
 
@@ -634,6 +656,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         );
 
         spawner.update(true, false);
+        syncRegistry(spawner);
 
         player.getInventory().setItemInMainHand(null);
 
@@ -670,6 +693,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         }
 
         accrue(spawner);
+        removeRegistry(locationId(spawner));
 
         event.setDropItems(false);
         event.setExpToDrop(0);
@@ -786,44 +810,49 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         catch (NumberFormatException ex) { return 0; }
     }
 
-    /** Shows this player's managed spawners in currently loaded chunks only. */
-    private List<CreatureSpawner> getLoadedOwnedSpawners(UUID playerId) {
-        List<CreatureSpawner> result = new ArrayList<>();
-        for (World world : Bukkit.getWorlds()) {
-            for (Chunk chunk : world.getLoadedChunks()) {
-                for (org.bukkit.block.BlockState state : chunk.getTileEntities()) {
-                    if (state instanceof CreatureSpawner spawner && isManaged(spawner)
-                            && playerId.equals(owner(spawner))) {
-                        result.add(spawner);
-                    }
-                }
-            }
+    /** Registry-based overview: includes spawners in unloaded chunks without loading them. */
+    private List<Map<String, Object>> getOwnedRegistrySpawners(UUID playerId) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (registry == null || registry.getConfigurationSection("spawners") == null) return result;
+        for (String id : registry.getConfigurationSection("spawners").getKeys(false)) {
+            String path = "spawners." + id;
+            if (!playerId.toString().equals(registry.getString(path + ".owner"))) continue;
+            Map<String, Object> entry = new HashMap<>();
+            entry.put("id", id);
+            entry.put("world", registry.getString(path + ".world", "Unknown"));
+            entry.put("x", registry.getInt(path + ".x"));
+            entry.put("y", registry.getInt(path + ".y"));
+            entry.put("z", registry.getInt(path + ".z"));
+            entry.put("type", registry.getString(path + ".type", "ZOMBIE"));
+            entry.put("amount", registry.getInt(path + ".amount", 1));
+            entry.put("mutation", registry.getString(path + ".mutation"));
+            entry.put("income", registry.getDouble(path + ".income", 0.0));
+            result.add(entry);
         }
+        result.sort(Comparator.comparing(e -> String.valueOf(e.get("world")) + ":" + e.get("x") + ":" + e.get("y") + ":" + e.get("z")));
         return result;
     }
 
     private void openSpawnerMenu(Player player, int page) {
-        List<CreatureSpawner> all = getLoadedOwnedSpawners(player.getUniqueId());
+        List<Map<String, Object>> all = getOwnedRegistrySpawners(player.getUniqueId());
         int perPage = 45;
         int pages = Math.max(1, (all.size() + perPage - 1) / perPage);
         page = Math.min(page, pages - 1);
         Inventory inv = Bukkit.createInventory(null, 54, MENU_PREFIX + (page + 1) + "/" + pages);
         int start = page * perPage;
         for (int i = start; i < Math.min(all.size(), start + perPage); i++) {
-            CreatureSpawner spawner = all.get(i);
-            PersistentDataContainer pdc = spawner.getPersistentDataContainer();
-            String type = pdc.getOrDefault(mobKey, PersistentDataType.STRING, "ZOMBIE");
-            String mutation = pdc.get(mutationKey, PersistentDataType.STRING);
-            int amount = pdc.getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+            Map<String, Object> entry = all.get(i);
+            String type = String.valueOf(entry.get("type"));
+            String mutation = (String) entry.get("mutation");
+            int amount = (Integer) entry.get("amount");
             ItemStack item = new ItemStack(Material.SPAWNER);
             ItemMeta meta = item.getItemMeta();
             meta.setDisplayName(color("&b" + pretty(type) + " &7x" + amount));
             meta.setLore(List.of(
                     color("&7Mutation: &d" + (mutation == null ? "None" : pretty(mutation))),
-                    color("&7Income: &a$" + format(incomePerSecond(spawner)) + "/sec"),
-                    color("&7Location: &f" + spawner.getWorld().getName() + " "
-                            + spawner.getX() + ", " + spawner.getY() + ", " + spawner.getZ()),
-                    color("&eRight-click this spawner in the world to collect.")
+                    color("&7Income: &a$" + format((Double) entry.get("income")) + "/sec"),
+                    color("&7Location: &f" + entry.get("world") + " " + entry.get("x") + ", " + entry.get("y") + ", " + entry.get("z")),
+                    color("&eVisit this spawner to collect its money.")
             ));
             item.setItemMeta(meta);
             inv.setItem(i - start, item);
@@ -836,10 +865,10 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         ItemStack summary = new ItemStack(Material.BOOK);
         ItemMeta sm = summary.getItemMeta();
         sm.setDisplayName(color("&bYour Money Spawners"));
-        double total = all.stream().mapToDouble(this::incomePerSecond).sum();
-        sm.setLore(List.of(color("&7Loaded spawners: &f" + all.size()),
-                color("&7Total income (loaded): &a$" + format(total) + "/sec"),
-                color("&cOnly currently loaded chunks are included.")));
+        double total = all.stream().mapToDouble(e -> (Double) e.get("income")).sum();
+        sm.setLore(List.of(color("&7Registered spawners: &f" + all.size()),
+                color("&7Total income: &a$" + format(total) + "/sec"),
+                color("&7Unloaded chunks are included.")));
         summary.setItemMeta(sm); inv.setItem(49, summary);
         if (page + 1 < pages) {
             ItemStack next = new ItemStack(Material.ARROW);
@@ -847,6 +876,51 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
             inv.setItem(53, next);
         }
         player.openInventory(inv);
+    }
+
+    private void syncRegistry(CreatureSpawner spawner) {
+        if (registry == null || !isManaged(spawner)) return;
+        String id = locationId(spawner);
+        String path = "spawners." + id;
+        UUID ownerId = owner(spawner);
+        if (ownerId == null) return;
+        PersistentDataContainer pdc = spawner.getPersistentDataContainer();
+        String type = pdc.getOrDefault(mobKey, PersistentDataType.STRING, "ZOMBIE");
+        String mutation = pdc.get(mutationKey, PersistentDataType.STRING);
+        int amount = pdc.getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+        registry.set(path + ".owner", ownerId.toString());
+        registry.set(path + ".world", spawner.getWorld().getName());
+        registry.set(path + ".x", spawner.getX());
+        registry.set(path + ".y", spawner.getY());
+        registry.set(path + ".z", spawner.getZ());
+        registry.set(path + ".type", type);
+        registry.set(path + ".amount", amount);
+        registry.set(path + ".mutation", mutation);
+        registry.set(path + ".income", incomePerSecond(spawner));
+        saveRegistry();
+    }
+
+    private void removeRegistry(String id) {
+        if (registry == null) return;
+        registry.set("spawners." + id, null);
+        saveRegistry();
+    }
+
+    private void saveRegistry() {
+        if (registry == null || registryFile == null) return;
+        try { registry.save(registryFile); }
+        catch (IOException ex) { getLogger().severe("Could not save spawners.yml: " + ex.getMessage()); }
+    }
+
+    private void registerChunkSpawners(Chunk chunk) {
+        for (org.bukkit.block.BlockState state : chunk.getTileEntities()) {
+            if (state instanceof CreatureSpawner spawner && isManaged(spawner)) syncRegistry(spawner);
+        }
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        registerChunkSpawners(event.getChunk());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -942,6 +1016,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         );
 
         spawner.update(true, false);
+        syncRegistry(spawner);
 
         player.sendMessage(color("&aCollected $" + format(amount) + "!"));
 
@@ -1172,8 +1247,8 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     private void refreshPlaceholderCache() {
         for (Player online : Bukkit.getOnlinePlayers()) {
             UUID uuid = online.getUniqueId();
-            double totalIncome = getLoadedOwnedSpawners(uuid).stream()
-                    .mapToDouble(this::incomePerSecond).sum();
+            double totalIncome = getOwnedRegistrySpawners(uuid).stream()
+                    .mapToDouble(e -> (Double) e.get("income")).sum();
             totalIncomeCache.put(uuid, totalIncome);
 
             String id = online.getPersistentDataContainer().get(
