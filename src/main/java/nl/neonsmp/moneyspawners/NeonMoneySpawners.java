@@ -1,4 +1,3 @@
-
 package nl.neonsmp.moneyspawners;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
@@ -9,6 +8,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
+import org.bukkit.Chunk;
 import org.bukkit.block.Block;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.TileState;
@@ -60,6 +60,8 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     private final ConcurrentMap<UUID, String[]> placeholderCache = new ConcurrentHashMap<>();
 
     private static final String GUI_TITLE = "§8NeonSMP | Money Spawner";
+    private static final String MENU_PREFIX = "§8NeonSMP | Spawners ";
+    private final ConcurrentMap<UUID, Double> totalIncomeCache = new ConcurrentHashMap<>();
 
     @Override
     public void onEnable() {
@@ -131,6 +133,19 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
             String label,
             String[] args
     ) {
+
+        if (args.length >= 1 && args[0].equalsIgnoreCase("menu")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(color("&cOnly players can use this command."));
+                return true;
+            }
+            if (!player.hasPermission("neonmoneyspawners.use")) {
+                player.sendMessage(color("&cYou do not have permission."));
+                return true;
+            }
+            openSpawnerMenu(player, args.length >= 2 ? Math.max(0, parsePage(args[1])) : 0);
+            return true;
+        }
 
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
 
@@ -231,6 +246,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
 
         sender.sendMessage(color("&e/nms give <player> <mob> [amount]"));
         sender.sendMessage(color("&e/nms crystal give <player> <mutation> [amount]"));
+        sender.sendMessage(color("&e/nms menu"));
         sender.sendMessage(color("&e/nms reload"));
 
         return true;
@@ -765,10 +781,90 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
         player.openInventory(inv);
     }
 
+    private int parsePage(String value) {
+        try { return Math.max(0, Integer.parseInt(value) - 1); }
+        catch (NumberFormatException ex) { return 0; }
+    }
+
+    /** Shows this player's managed spawners in currently loaded chunks only. */
+    private List<CreatureSpawner> getLoadedOwnedSpawners(UUID playerId) {
+        List<CreatureSpawner> result = new ArrayList<>();
+        for (World world : Bukkit.getWorlds()) {
+            for (Chunk chunk : world.getLoadedChunks()) {
+                for (org.bukkit.block.BlockState state : chunk.getTileEntities()) {
+                    if (state instanceof CreatureSpawner spawner && isManaged(spawner)
+                            && playerId.equals(owner(spawner))) {
+                        result.add(spawner);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private void openSpawnerMenu(Player player, int page) {
+        List<CreatureSpawner> all = getLoadedOwnedSpawners(player.getUniqueId());
+        int perPage = 45;
+        int pages = Math.max(1, (all.size() + perPage - 1) / perPage);
+        page = Math.min(page, pages - 1);
+        Inventory inv = Bukkit.createInventory(null, 54, MENU_PREFIX + (page + 1) + "/" + pages);
+        int start = page * perPage;
+        for (int i = start; i < Math.min(all.size(), start + perPage); i++) {
+            CreatureSpawner spawner = all.get(i);
+            PersistentDataContainer pdc = spawner.getPersistentDataContainer();
+            String type = pdc.getOrDefault(mobKey, PersistentDataType.STRING, "ZOMBIE");
+            String mutation = pdc.get(mutationKey, PersistentDataType.STRING);
+            int amount = pdc.getOrDefault(amountKey, PersistentDataType.INTEGER, 1);
+            ItemStack item = new ItemStack(Material.SPAWNER);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName(color("&b" + pretty(type) + " &7x" + amount));
+            meta.setLore(List.of(
+                    color("&7Mutation: &d" + (mutation == null ? "None" : pretty(mutation))),
+                    color("&7Income: &a$" + format(incomePerSecond(spawner)) + "/sec"),
+                    color("&7Location: &f" + spawner.getWorld().getName() + " "
+                            + spawner.getX() + ", " + spawner.getY() + ", " + spawner.getZ()),
+                    color("&eRight-click this spawner in the world to collect.")
+            ));
+            item.setItemMeta(meta);
+            inv.setItem(i - start, item);
+        }
+        if (page > 0) {
+            ItemStack prev = new ItemStack(Material.ARROW);
+            ItemMeta m = prev.getItemMeta(); m.setDisplayName(color("&ePrevious page")); prev.setItemMeta(m);
+            inv.setItem(45, prev);
+        }
+        ItemStack summary = new ItemStack(Material.BOOK);
+        ItemMeta sm = summary.getItemMeta();
+        sm.setDisplayName(color("&bYour Money Spawners"));
+        double total = all.stream().mapToDouble(this::incomePerSecond).sum();
+        sm.setLore(List.of(color("&7Loaded spawners: &f" + all.size()),
+                color("&7Total income (loaded): &a$" + format(total) + "/sec"),
+                color("&cOnly currently loaded chunks are included.")));
+        summary.setItemMeta(sm); inv.setItem(49, summary);
+        if (page + 1 < pages) {
+            ItemStack next = new ItemStack(Material.ARROW);
+            ItemMeta m = next.getItemMeta(); m.setDisplayName(color("&eNext page")); next.setItemMeta(m);
+            inv.setItem(53, next);
+        }
+        player.openInventory(inv);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onGuiClick(InventoryClickEvent event) {
 
         if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+
+        String title = event.getView().getTitle();
+        if (title.startsWith(MENU_PREFIX)) {
+            event.setCancelled(true);
+            if (event.getClickedInventory() != event.getView().getTopInventory()) return;
+            int page = 0;
+            try { String[] parts = title.substring(MENU_PREFIX.length()).split("/"); page = Integer.parseInt(parts[0]) - 1; }
+            catch (Exception ignored) { }
+            if (event.getRawSlot() == 45 && page > 0) openSpawnerMenu(player, page - 1);
+            if (event.getRawSlot() == 53) openSpawnerMenu(player, page + 1);
             return;
         }
 
@@ -857,7 +953,8 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onGuiDrag(InventoryDragEvent event) {
 
-        if (!GUI_TITLE.equals(event.getView().getTitle())) {
+        if (!GUI_TITLE.equals(event.getView().getTitle())
+                && !event.getView().getTitle().startsWith(MENU_PREFIX)) {
             return;
         }
 
@@ -1075,6 +1172,9 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
     private void refreshPlaceholderCache() {
         for (Player online : Bukkit.getOnlinePlayers()) {
             UUID uuid = online.getUniqueId();
+            double totalIncome = getLoadedOwnedSpawners(uuid).stream()
+                    .mapToDouble(this::incomePerSecond).sum();
+            totalIncomeCache.put(uuid, totalIncome);
 
             String id = online.getPersistentDataContainer().get(
                     selectedKey,
@@ -1168,7 +1268,7 @@ public final class NeonMoneySpawners extends JavaPlugin implements Listener {
                 case "amount" -> values[1];
                 case "mutation" -> values[2];
                 case "multiplier" -> values[3];
-                case "income" -> values[4];
+                case "income" -> format(totalIncomeCache.getOrDefault(player.getUniqueId(), 0.0));
                 case "stored" -> values[5];
                 case "owner" -> values[6];
                 default -> null;
